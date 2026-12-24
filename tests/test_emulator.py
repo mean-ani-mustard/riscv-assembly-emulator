@@ -3,13 +3,14 @@ Unittest for the emulator: ALU wrap, parser, branches, call/ret, load/store, bui
 """
 
 import io
+import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 from emulator.cli import main
 from emulator.cpu import CPU, ExecutionError
-from emulator.memory import Memory, MemoryError
+from emulator.memory import Memory, MemoryAccessError
 from emulator.parser import ParseError, parse_program
 from emulator.types import MAX_INT32, MIN_INT32, wrap32
 
@@ -60,15 +61,15 @@ class TestMemory(unittest.TestCase):
         self.assertEqual(self.mem.load_word(0x20000004), -1)
 
     def test_unaligned_raises(self):
-        with self.assertRaises(MemoryError):
+        with self.assertRaises(MemoryAccessError):
             self.mem.load_word(0x20000001)
-        with self.assertRaises(MemoryError):
+        with self.assertRaises(MemoryAccessError):
             self.mem.store_word(0x20000002, 0)
 
     def test_out_of_bounds_raises(self):
-        with self.assertRaises(MemoryError):
+        with self.assertRaises(MemoryAccessError):
             self.mem.load_word(0)
-        with self.assertRaises(MemoryError):
+        with self.assertRaises(MemoryAccessError):
             self.mem.store_word(self.mem.stack_base, 1)
         self.mem.store_word(self.mem.stack_base - 4, 1)
 
@@ -84,15 +85,15 @@ class TestMemory(unittest.TestCase):
 
     def test_invalid_free_raises(self):
         ptr = self.mem.alloc(8)
-        with self.assertRaises(MemoryError):
+        with self.assertRaises(MemoryAccessError):
             self.mem.free(ptr + 4)
         self.mem.free(ptr)
-        with self.assertRaises(MemoryError):
+        with self.assertRaises(MemoryAccessError):
             self.mem.free(ptr)
 
     def test_free_blocks_are_merged(self):
         blocks = [self.mem.alloc(1024) for _ in range(4)]
-        with self.assertRaises(MemoryError):
+        with self.assertRaises(MemoryAccessError):
             self.mem.alloc(4)
         for ptr in (blocks[1], blocks[2]):
             self.mem.free(ptr)
@@ -122,12 +123,25 @@ class TestParser(unittest.TestCase):
             CALL printf
             RET
         .string msg "hi"
+        .string other, "x, y"
         .word nums 1, -2 0x10
         """
         instrs, labels, data = parse_program(src)
-        self.assertEqual(len(data), 2)
-        self.assertEqual((data[0].kind, data[0].label, data[0].value), ("string", "msg", "hi"))
-        self.assertEqual((data[1].kind, data[1].label, data[1].value), ("word", "nums", [1, -2, 16]))
+        self.assertEqual(
+            [(d.kind, d.label, d.value) for d in data],
+            [("string", "msg", "hi"), ("string", "other", "x, y"), ("word", "nums", [1, -2, 16])],
+        )
+
+    def test_register_names_are_case_insensitive_and_normalized(self):
+        cpu, _ = run("ADD a01, 0, 5\nADD A2, a1, 0\nADD SP, Sp, 0")
+        self.assertEqual(cpu.get_reg("a2"), 5)
+        self.assertNotIn("a01", cpu._regs)
+
+    def test_constant_range(self):
+        cpu, _ = run("ADD a0, 0, 0xFFFFFFFF\nADD a1, 0, -2147483648\nADD a2, 0, +0x7fffffff")
+        self.assertEqual(
+            [cpu.get_reg(r) for r in ("a0", "a1", "a2")], [-1, MIN_INT32, MAX_INT32]
+        )
 
     def test_labels(self):
         src = """
@@ -160,11 +174,19 @@ class TestParser(unittest.TestCase):
             "wrong operand count": "ADD a0, a0, 1\nADD a0, a0",
             "non-register destination": "ADD a0, a0, 1\nADD 5, a0, a0",
             "invalid operand": "ADD a0, a0, 1\nADD a0, a0, @x",
+            "non-ASCII digit": "ADD a0, a0, 1\nADD a0, a0, \u0663",
+            "digit separator": "ADD a0, a0, 1\nADD a0, a0, 1_000",
+            "constant too large": "ADD a0, a0, 1\nADD a0, a0, 0x100000000",
+            "constant too small": "ADD a0, a0, 1\nADD a0, a0, -2147483649",
             "invalid .word value": "ADD a0, a0, 1\n.word w abc",
+            ".word value too large": "ADD a0, a0, 1\n.word w 99999999999",
             "undefined label": "ADD a0, a0, 1\nJUMP nowhere",
             "duplicate label": "x:\nx:",
-            "label named like a register": "ADD a0, a0, 1\na1:",
+            "label named like a register": "ADD a0, a0, 1\na01:",
+            "label named like a built-in": "ADD a0, a0, 1\nprintf:",
+            "data label named like a built-in": 'ADD a0, a0, 1\n.string strlen "x"',
             "invalid label": "ADD a0, a0, 1\n1x:",
+            "non-ASCII label": "ADD a0, a0, 1\n\u10ea\u10d8\u10d9\u10da\u10d8:",
             "unterminated string": 'ADD a0, a0, 1\n.string m "abc',
             "unknown directive": "ADD a0, a0, 1\n.byte b 1",
         }
@@ -379,9 +401,9 @@ class TestLoadStore(unittest.TestCase):
 
     def test_invalid_address_raises(self):
         for address in ("0", "0xFFFFFFFC"):
-            with self.subTest(address), self.assertRaisesRegex(MemoryError, "Invalid read at 0x"):
+            with self.subTest(address), self.assertRaisesRegex(MemoryAccessError, "Invalid read at 0x"):
                 run(f"LOAD a0, {address}")
-        with self.assertRaisesRegex(MemoryError, "Invalid write at 0xfffffffc"):
+        with self.assertRaisesRegex(MemoryAccessError, "Invalid write at 0xfffffffc"):
             run("SUB a1, zero, 4\nSTORE a1, 1")
 
 
@@ -438,7 +460,7 @@ class TestBuiltins(unittest.TestCase):
         run("ADD a0, 0, 0\nCALL free")
 
     def test_double_free_raises(self):
-        with self.assertRaises(MemoryError):
+        with self.assertRaises(MemoryAccessError):
             run("""
                 ADD a0, 0, 8
                 CALL malloc
@@ -523,6 +545,12 @@ class TestCLI(unittest.TestCase):
         code, _, err = self.run_cli(str(EXAMPLES / "invalid_mem_access.asm"))
         self.assertEqual(code, 1)
         self.assertEqual(err, "Memory error at PC=0x0: Invalid read at 0x0\n")
+
+    def test_reads_utf8_file_with_bom(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "bom.asm"
+            path.write_text('main:\nLA a0, s\nCALL printf\n.string s "ok"', encoding="utf-8-sig")
+            self.assertEqual(self.run_cli(str(path)), (0, "ok", ""))
 
     def test_missing_file(self):
         code, _, err = self.run_cli(str(EXAMPLES / "does_not_exist.asm"))

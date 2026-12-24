@@ -3,17 +3,20 @@ RISC-V-like assembly emulator.
 Pure Python, no external dependencies.
 """
 
-from emulator.types import wrap32, Instruction, Operand, OperandKind
-from emulator.memory import Memory
-from emulator.cpu import CPU
-from emulator.parser import parse_program
+from emulator.cpu import CPU, ExecutionError
+from emulator.memory import Memory, MemoryAccessError
+from emulator.parser import ParseError, parse_program
+from emulator.types import Instruction, Operand, OperandKind, wrap32
 
 __all__ = [
-    "wrap32",
+    "CPU",
+    "ExecutionError",
     "Instruction",
+    "Memory",
+    "MemoryAccessError",
     "Operand",
     "OperandKind",
-    "Memory",
-    "CPU",
+    "ParseError",
     "parse_program",
+    "wrap32",
 ]

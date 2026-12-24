@@ -4,17 +4,20 @@ import re
 from typing import Callable
 
 from emulator.builtins import BUILTINS
-from emulator.types import DataDirective, Instruction, Operand, OperandKind
+from emulator.types import MIN_INT32, DataDirective, Instruction, Operand, OperandKind
 
 
 class ParseError(Exception):
     """Invalid assembly source."""
 
 
-_REGISTER_RE = re.compile(r"zero|sp|a\d+", re.IGNORECASE)
-_LABEL_RE = re.compile(r"[A-Za-z_]\w*")
-_LABEL_DEF_RE = re.compile(r"\s*(\w+)\s*:")
-_STRING_RE = re.compile(r'\.string\s+(\S+)\s+"((?:[^"\\]|\\.)*)"', re.IGNORECASE)
+_REGISTER_RE = re.compile(r"zero|sp|a([0-9]+)", re.IGNORECASE)
+_LABEL_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+_LABEL_DEF_RE = re.compile(r"\s*([^\s:,]+)\s*:")
+_CONSTANT_RE = re.compile(r"[+-]?(?:0x[0-9a-f]+|[0-9]+)", re.IGNORECASE)
+_STRING_RE = re.compile(
+    r'\.string\s+([^\s,"]+)(?:\s*,\s*|\s+)"((?:[^"\\]|\\.)*)"', re.IGNORECASE
+)
 _ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "0": "\0", "\\": "\\", '"': '"'}
 
 
@@ -35,16 +38,19 @@ def _strip_comment(line: str) -> str:
 
 
 def _parse_constant(token: str) -> int:
-    """Parse a decimal or 0x-prefixed hexadecimal integer."""
-    try:
-        return int(token, 16 if "0x" in token.lower() else 10)
-    except ValueError:
-        raise ValueError(f"Invalid operand: {token}") from None
+    """Parse a decimal or 0x-prefixed hexadecimal integer that fits in 32 bits."""
+    if not _CONSTANT_RE.fullmatch(token):
+        raise ValueError(f"Invalid operand: {token}")
+    value = int(token, 16 if "x" in token.lower() else 10)
+    if not MIN_INT32 <= value <= 0xFFFFFFFF:
+        raise ValueError(f"Constant does not fit in 32 bits: {token}")
+    return value
 
 
 def _parse_operand(token: str) -> Operand:
-    if _REGISTER_RE.fullmatch(token):
-        return Operand.reg(token.lower())
+    if match := _REGISTER_RE.fullmatch(token):
+        number = match.group(1)
+        return Operand.reg(f"a{int(number)}" if number else token.lower())
     if _LABEL_RE.fullmatch(token):
         return Operand.label(token)
     return Operand.imm(_parse_constant(token))
@@ -76,6 +82,8 @@ def parse_program(source: str) -> tuple[list[Instruction], dict[str, int], list[
     def define_label(name: str) -> str:
         if not _LABEL_RE.fullmatch(name) or _REGISTER_RE.fullmatch(name):
             raise ValueError(f"Invalid label: {name}")
+        if name in BUILTINS:
+            raise ValueError(f"Invalid label: {name} is a built-in function")
         if name in defined:
             raise ValueError(f"Duplicate label: {name}")
         defined.add(name)

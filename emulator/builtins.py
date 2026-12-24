@@ -10,7 +10,7 @@ import sys
 from itertools import count
 from typing import TYPE_CHECKING, Callable
 
-from emulator.memory import MemoryError
+from emulator.memory import MemoryAccessError
 
 if TYPE_CHECKING:
     from emulator.cpu import CPU
@@ -66,7 +66,7 @@ def builtin_malloc(cpu: "CPU", memory: "Memory") -> None:
     """Input: a0 = size in bytes. Output: a0 = pointer to the block (or 0 on failure)."""
     try:
         cpu.set_reg("a0", memory.alloc(cpu.get_reg("a0")))
-    except MemoryError:
+    except MemoryAccessError:
         cpu.set_reg("a0", 0)
 
 
@@ -95,7 +95,7 @@ def builtin_realloc(cpu: "CPU", memory: "Memory") -> None:
     old_size = memory.allocated_size(ptr)
     try:
         new_ptr = memory.alloc(new_size)
-    except MemoryError:
+    except MemoryAccessError:
         cpu.set_reg("a0", 0)
         return
     for i in range(min(old_size, new_size)):

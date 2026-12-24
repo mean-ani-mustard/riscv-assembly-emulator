@@ -7,7 +7,7 @@ import argparse
 import sys
 
 from emulator.cpu import CPU, ExecutionError
-from emulator.memory import Memory, MemoryError
+from emulator.memory import Memory, MemoryAccessError
 from emulator.parser import ParseError, parse_program
 
 
@@ -22,7 +22,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     try:
-        with open(args.program, encoding="utf-8") as f:
+        with open(args.program, encoding="utf-8-sig") as f:
             source = f.read()
     except (OSError, UnicodeDecodeError) as e:
         print(f"Error reading {args.program}: {e}", file=sys.stderr)
@@ -41,7 +41,7 @@ def main(argv: list[str] | None = None) -> int:
     cpu = CPU(Memory())
     try:
         cpu.load_program(instructions, code_labels, data_directives)
-    except MemoryError as e:
+    except MemoryAccessError as e:
         print(f"Load error: {e}", file=sys.stderr)
         return 1
 
@@ -50,7 +50,7 @@ def main(argv: list[str] | None = None) -> int:
     except ExecutionError as e:
         print(f"Execution error at PC=0x{cpu.pc:x}: {e}", file=sys.stderr)
         return 1
-    except MemoryError as e:
+    except MemoryAccessError as e:
         print(f"Memory error at PC=0x{cpu.pc:x}: {e}", file=sys.stderr)
         return 1
 

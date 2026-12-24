@@ -1,7 +1,7 @@
 """Byte-addressed memory with data, heap and stack regions."""
 
 
-class MemoryError(Exception):
+class MemoryAccessError(Exception):
     """Invalid memory access or allocation."""
 
 
@@ -29,11 +29,11 @@ class Memory:
             or self.data_base <= addr < self.data_limit
             or self.stack_limit <= addr < self.stack_base
         ):
-            raise MemoryError(f"Invalid {access} at 0x{addr:x}")
+            raise MemoryAccessError(f"Invalid {access} at 0x{addr:x}")
 
     def _check_aligned(self, addr: int) -> None:
         if addr % 4 != 0:
-            raise MemoryError(f"Unaligned word access at address 0x{addr:x}")
+            raise MemoryAccessError(f"Unaligned word access at address 0x{addr:x}")
 
     def load_byte(self, addr: int) -> int:
         self._check(addr, "read")
@@ -58,7 +58,7 @@ class Memory:
     def alloc(self, size: int) -> int:
         """Allocate size bytes (rounded up to whole words) on the heap; return the address."""
         if size <= 0:
-            raise MemoryError(f"Invalid allocation size: {size}")
+            raise MemoryAccessError(f"Invalid allocation size: {size}")
         size = (size + 3) & ~3
         for i, (start, length) in enumerate(self._free_blocks):
             if length >= size:
@@ -68,7 +68,7 @@ class Memory:
         else:
             start = self._heap_next
             if start + size > self.heap_limit:
-                raise MemoryError("Heap exhausted")
+                raise MemoryAccessError("Heap exhausted")
             self._heap_next = start + size
         self._allocated[start] = size
         return start
@@ -76,7 +76,7 @@ class Memory:
     def allocated_size(self, ptr: int) -> int:
         """Size of the live heap block that starts at ptr."""
         if ptr not in self._allocated:
-            raise MemoryError(f"0x{ptr:x} is not an allocated heap block")
+            raise MemoryAccessError(f"0x{ptr:x} is not an allocated heap block")
         return self._allocated[ptr]
 
     def free(self, ptr: int) -> None:

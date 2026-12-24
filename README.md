@@ -1,5 +1,41 @@
 # RISC-V-like Assembly Emulator
 
+[![tests](https://github.com/mean-ani-mustard/riscv-assembly-emulator/actions/workflows/tests.yml/badge.svg)](https://github.com/mean-ani-mustard/riscv-assembly-emulator/actions/workflows/tests.yml)
+
+An emulator for a simplified, RISC-V-inspired assembly language, written in pure Python with no dependencies. It began as a bonus assignment for a university Programming Paradigms course.
+
+- 32-bit signed integer registers `a0`, `a1`, … (as many as a program uses), plus `zero` and `sp`
+- `ADD` `SUB` `MUL` `DIV`, the branches `BLT` `BLE` `BEQ` `BNE` `BGT` `BGE`, `JUMP`, `CALL`/`RET` by label or through a pointer, `LOAD`/`STORE` and `LA`
+- Byte-addressed memory with a data section, a downward-growing stack and a heap
+- Built-in `printf` (`%d` `%x` `%c` `%s`), `strlen`, `malloc`, `realloc` and `free`
+- Parse errors that name the line, and a `--trace` mode that prints every step
+
+```asm
+# examples/hello.asm
+main:
+    LA   a0, msg
+    CALL printf
+.string msg "Hello, world!\n"
+```
+
+## Quick start
+
+Requires Python 3.10 or newer; there is nothing to install.
+
+```bash
+python3 -m emulator.cli examples/gcd.asm             # gcd(1071, 462) = 21
+python3 -m emulator.cli examples/sum_loop.asm --trace
+python3 -m unittest discover -s tests
+```
+
+| Folder | Contents |
+|--------|----------|
+| `emulator/` | parser, CPU, memory and built-in functions |
+| `examples/` | sample programs, from hello world to a heap-allocated array |
+| `tests/` | unittest suite covering every instruction, built-in and example |
+
+The full language reference below is in Georgian.
+
 ---
 # დავალების აღწერა
 
@@ -26,7 +62,7 @@ STORE ინსტრუქცია რომელიც რეგისტრ
 ## მონაცემთა მოდელი
 
 - მხოლოდ **მთელი რიცხვები** (32-ბიტიანი signed). არ აქვს float-ები.
-- **რეგისტრები:** `zero` (ყოველთვის 0), `sp` (stack pointer), `a0`, `a1`, `a2`, ... (იქმნება მოთხოვნისამებრ).
+- **რეგისტრები:** `zero` (ყოველთვის 0), `sp` (stack pointer), `a0`, `a1`, `a2`, ... (იქმნება მოთხოვნისამებრ). რეგისტრის სახელში დიდი და პატარა ასოები არ განსხვავდება, ხოლო `a01` იგივეა, რაც `a1`.
 - ყოველი არითმეტიკული ოპერაციის შემდეგ, მნიშვნელობები იზღუდება 32-ბიტიანად `wrap32()` ფუნქციის მეშვეობით.
 
 ## მეხსიერება (Memory)
@@ -54,16 +90,16 @@ STORE ინსტრუქცია რომელიც რეგისტრ
 
 - თითო ხაზზე ერთი ინსტრუქცია.
 - **კომენტარები:** `#` ან `;`.
-- **ლეიბლები:** `loop:` ხაზის დასაწყისში (ან ინსტრუქციის წინ).
+- **ლეიბლები:** `loop:` ხაზის დასაწყისში (ან ინსტრუქციის წინ). ლეიბლის სახელი შედგება ლათინური ასოებისგან, ციფრებისა და `_`-ისგან და არ იწყება ციფრით. ლეიბლის სახელად ვერ გამოიყენებთ რეგისტრის (`a1`, `sp`) ან ჩაშენებული ფუნქციის (`printf`) სახელს.
 - ოპერანდები გამოიყოფა მძიმეებით.
-- **კონსტანტები:** ათობითი ან თექვსმეტობითი (`0x`).
+- **კონსტანტები:** ათობითი ან თექვსმეტობითი (`0x`), რომლებიც 32 ბიტში უნდა ეტეოდეს (`-2147483648`-დან `0xFFFFFFFF`-მდე).
 
 ### დირექტივები
 
-- `.string label "text"` — null-terminated string.
+- `.string label "text"` — null-terminated string (label-ის შემდეგ მძიმე არასავალდებულოა).
 - `.word label val1 [val2 ...]` — word ტიპის მონაცემი ლეიბლთან.
 
-სტრიქონში მუშაობს `\n`, `\t`, `\\` და `\"`; სტრიქონის შიგნით `#` და `;` კომენტარად არ ითვლება. ტექსტი ინახება UTF-8 კოდირებით.
+სტრიქონში მუშაობს `\n`, `\t`, `\r`, `\0`, `\\` და `\"`; სტრიქონის შიგნით `#` და `;` კომენტარად არ ითვლება. ტექსტი ინახება UTF-8 კოდირებით.
 
 ## ჩაშენებული ფუნქციები (a-register კონვენცია)
 
@@ -79,9 +115,11 @@ STORE ინსტრუქცია რომელიც რეგისტრ
 
 `CALL printf` (და სხვა ჩაშენებული სახელები) ამოიცნობა და სრულდება ადგილზე (სტეკზე მონაცემების დამატების გარეშე).
 
-ჩაშენებული ფუნქციები ცვლიან მხოლოდ **a0**-ს. მათი გამოძახება პოინტერითაც შეიძლება (`LA a1, strlen`, შემდეგ `CALL a1`). არასწორი პოინტერის `free` / `realloc` (მათ შორის ორმაგი `free`) იწვევს **MemoryError**-ს.
+ჩაშენებული ფუნქციები ცვლიან მხოლოდ **a0**-ს. მათი გამოძახება პოინტერითაც შეიძლება (`LA a1, strlen`, შემდეგ `CALL a1`). არასწორი პოინტერის `free` / `realloc` (მათ შორის ორმაგი `free`) იწვევს **MemoryAccessError**-ს.
 
 ## გაშვება
+
+საჭიროა Python 3.10 ან უფრო ახალი ვერსია; დამატებით არაფრის დაყენება არ არის საჭირო.
 
 ```bash
 # პროგრამის გაშვება
@@ -163,6 +201,6 @@ python3 -m unittest discover -s tests -v
 
 ## შეცდომებზე მუშაობა
 
-- **ParseError:** უცნობი ინსტრუქცია, ოპერანდების არასწორი რაოდენობა ან ტიპი, განუსაზღვრელი ან გამეორებული ლეიბლი. შეტყობინებაში მითითებულია ხაზის ნომერი.
-- **MemoryError:** მეხსიერების არასწორი გამოყენება ან მისამართი.
+- **ParseError:** უცნობი ინსტრუქცია, ოპერანდების არასწორი რაოდენობა ან ტიპი, 32 ბიტში ვერ ჩატეული კონსტანტა, განუსაზღვრელი ან გამეორებული ლეიბლი. შეტყობინებაში მითითებულია ხაზის ნომერი.
+- **MemoryAccessError:** მეხსიერების არასწორი გამოყენება ან მისამართი.
 - **ExecutionError:** ნულზე გაყოფა, სტეკის გადავსება, არასწორი PC.
