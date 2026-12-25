@@ -79,8 +79,6 @@ class CPU:
             return self.get_reg(operand.value)
         if operand.kind is OperandKind.IMM:
             return wrap32(operand.value)
-        if operand.value not in self._labels:
-            raise ExecutionError(f"Undefined label: {operand.value}")
         return self._labels[operand.value]
 
     def _address(self, operand: Operand) -> int:

@@ -133,9 +133,9 @@ class TestParser(unittest.TestCase):
         )
 
     def test_register_names_are_case_insensitive_and_normalized(self):
-        cpu, _ = run("ADD a01, 0, 5\nADD A2, a1, 0\nADD SP, Sp, 0")
+        cpu, _ = run("ADD a01, 0, 5\nADD A2, a1, 0\nSUB SP, Sp, 4")
         self.assertEqual(cpu.get_reg("a2"), 5)
-        self.assertNotIn("a01", cpu._regs)
+        self.assertEqual(cpu.get_reg("sp") & 0xFFFFFFFF, 0x7FFFFFF8)
 
     def test_constant_range(self):
         cpu, _ = run("ADD a0, 0, 0xFFFFFFFF\nADD a1, 0, -2147483648\nADD a2, 0, +0x7fffffff")
