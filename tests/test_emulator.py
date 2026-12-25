@@ -23,10 +23,8 @@ def run(src: str, max_steps: int = 100_000) -> tuple[CPU, str]:
     cpu.load_program(*parse_program(src))
     out = io.StringIO()
     with redirect_stdout(out):
-        for _ in range(max_steps):
-            if not cpu.step():
-                return cpu, out.getvalue()
-    raise AssertionError(f"program did not halt within {max_steps} steps")
+        cpu.run(max_steps=max_steps)
+    return cpu, out.getvalue()
 
 
 class TestWrap32(unittest.TestCase):
@@ -366,6 +364,21 @@ class TestCallRet(unittest.TestCase):
             run("ADD sp, sp, 4\nRET")
 
 
+class TestStepLimit(unittest.TestCase):
+    """Test the max_steps limit of CPU.run."""
+
+    def test_infinite_loop_is_stopped(self):
+        with self.assertRaisesRegex(ExecutionError, "^Stopped after 50 steps without halting$"):
+            run("loop:\nJUMP loop", max_steps=50)
+
+    def test_program_may_use_exactly_the_limit(self):
+        src = "ADD a0, 0, 1\nADD a0, a0, 1\nADD a0, a0, 1"
+        cpu, _ = run(src, max_steps=3)
+        self.assertEqual(cpu.get_reg("a0"), 3)
+        with self.assertRaises(ExecutionError):
+            run(src, max_steps=2)
+
+
 class TestLoadStore(unittest.TestCase):
     """Test LOAD, STORE and the data section."""
 
@@ -551,6 +564,23 @@ class TestCLI(unittest.TestCase):
             path = Path(tmp) / "bom.asm"
             path.write_text('main:\nLA a0, s\nCALL printf\n.string s "ok"', encoding="utf-8-sig")
             self.assertEqual(self.run_cli(str(path)), (0, "ok", ""))
+
+    def test_max_steps_stops_infinite_loop(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "loop.asm"
+            path.write_text("loop:\n    JUMP loop\n", encoding="utf-8")
+            code, _, err = self.run_cli(str(path), "--max-steps", "100")
+        self.assertEqual(code, 1)
+        self.assertEqual(err, "Execution error at PC=0x0: Stopped after 100 steps without halting\n")
+
+    def test_max_steps_must_be_a_positive_integer(self):
+        for value in ("0", "-5", "ten"):
+            with self.subTest(value):
+                err = io.StringIO()
+                with redirect_stderr(err), self.assertRaises(SystemExit) as caught:
+                    main([str(EXAMPLES / "hello.asm"), "--max-steps", value])
+                self.assertEqual(caught.exception.code, 2)
+                self.assertIn("must be a positive integer", err.getvalue())
 
     def test_missing_file(self):
         code, _, err = self.run_cli(str(EXAMPLES / "does_not_exist.asm"))

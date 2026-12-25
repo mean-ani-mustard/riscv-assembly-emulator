@@ -100,13 +100,16 @@ class CPU:
         self.set_reg("sp", sp + 4)
         return value
 
+    def halted(self) -> bool:
+        """True once PC is just past the last instruction."""
+        return self.pc == len(self._instructions) * 4
+
     def step(self, trace: bool = False) -> bool:
-        """Execute one instruction; return False once PC is just past the last one."""
-        pc = self.pc
-        end = len(self._instructions) * 4
-        if pc == end:
+        """Execute one instruction; return False if the program has halted."""
+        if self.halted():
             return False
-        if pc % 4 != 0 or not 0 <= pc < end:
+        pc = self.pc
+        if pc % 4 != 0 or not 0 <= pc < len(self._instructions) * 4:
             raise ExecutionError(f"Invalid PC: 0x{pc:x}")
 
         instr = self._instructions[pc // 4]
@@ -144,7 +147,10 @@ class CPU:
             print(f"PC=0x{pc:x}  {instr}  [{regs}]  sp=0x{sp:x}")
         return True
 
-    def run(self, trace: bool = False) -> None:
-        """Run until the program halts."""
+    def run(self, trace: bool = False, max_steps: int | None = None) -> None:
+        """Run until the program halts; raise ExecutionError if it needs more than max_steps."""
+        steps = 0
         while self.step(trace):
-            pass
+            steps += 1
+            if steps == max_steps and not self.halted():
+                raise ExecutionError(f"Stopped after {max_steps} steps without halting")

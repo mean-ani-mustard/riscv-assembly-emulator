@@ -8,7 +8,7 @@ An emulator for a simplified, RISC-V-inspired assembly language, written in pure
 - `ADD` `SUB` `MUL` `DIV`, the branches `BLT` `BLE` `BEQ` `BNE` `BGT` `BGE`, `JUMP`, `CALL`/`RET` by label or through a pointer, `LOAD`/`STORE` and `LA`
 - Byte-addressed memory with a data section, a downward-growing stack and a heap
 - Built-in `printf` (`%d` `%x` `%c` `%s`), `strlen`, `malloc`, `realloc` and `free`
-- Parse errors that name the line, and a `--trace` mode that prints every step
+- Parse errors that name the line, a `--trace` mode that prints every step, and a `--max-steps` limit (1,000,000 by default) that stops runaway loops
 
 ```asm
 # examples/hello.asm
@@ -89,7 +89,7 @@ The full language reference below is in Georgian.
 
 **Program counter:** თითოეული ინსტრუქცია იკავებს 4 ბაიტს; ინსტრუქციის ინდექსი `i` შეესაბამება მისამართს `i*4`. Branch-ების, jump-ების და call-ების სამიზნეები (targets) იღებენ როგორც label-ებს, ისე რიცხვით მისამართებს.
 
-**დაწყება და დასრულება:** შესრულება იწყება `main` ლეიბლიდან (თუ ის არ არის განსაზღვრული — პირველი ინსტრუქციიდან). პროგრამა სრულდება, როცა PC ბოლო ინსტრუქციის შემდეგ მისამართზე გადავა, ან როცა `main`-ში `RET` შესრულდება.
+**დაწყება და დასრულება:** შესრულება იწყება `main` ლეიბლიდან (თუ ის არ არის განსაზღვრული — პირველი ინსტრუქციიდან). პროგრამა სრულდება, როცა PC ბოლო ინსტრუქციის შემდეგ მისამართზე გადავა, ან როცა `main`-ში `RET` შესრულდება. თუ პროგრამა `--max-steps`-ით მითითებულზე (ნაგულისხმევად 1 000 000) მეტ ინსტრუქციას შეასრულებს, ემულატორი მას **ExecutionError**-ით აჩერებს, ასე რომ უსასრულო ციკლი ემულატორს არ გაჭედავს.
 
 ## ასემბლერის სინტაქსი
 
@@ -132,6 +132,9 @@ python3 -m emulator.cli examples/hello.asm
 
 # Trace რეჟიმში (ყოველი ნაბიჯის შემდეგ: PC + ინსტრუქცია + რეგისტრების მდგომარეობა)
 python3 -m emulator.cli examples/sum_loop.asm --trace
+
+# ნაბიჯების ლიმიტის შეცვლა (ნაგულისხმევად 1000000)
+python3 -m emulator.cli examples/gcd.asm --max-steps 5000000
 ```
 
 ### მაგალითები
@@ -208,4 +211,4 @@ python3 -m unittest discover -s tests -v
 
 - **ParseError:** უცნობი ინსტრუქცია, ოპერანდების არასწორი რაოდენობა ან ტიპი, 32 ბიტში ვერ ჩატეული კონსტანტა, განუსაზღვრელი ან გამეორებული ლეიბლი. შეტყობინებაში მითითებულია ხაზის ნომერი.
 - **MemoryAccessError:** მეხსიერების არასწორი გამოყენება ან მისამართი.
-- **ExecutionError:** ნულზე გაყოფა, სტეკის გადავსება, არასწორი PC.
+- **ExecutionError:** ნულზე გაყოფა, სტეკის გადავსება, არასწორი PC, ნაბიჯების ლიმიტის გადაჭარბება.
